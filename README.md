@@ -29,13 +29,13 @@ $$
 
 ## Team Members and Task Distribution
 
-| Member | Responsibility |
-| --- | --- |
-| Abdullah Kasım | Diabetes dataset, preprocessing, objective function and evaluation metrics |
-| Kaan Yurtseven | California Housing, preprocessing, experiment pipeline, plots and tables |
-| Salih | ISTA, shared gradient and soft thresholding, tests |
-| Büşra | FISTA, acceleration and tests |
-| Yusuf | Subgradient Descent, step-size strategy, tests and reference solution |
+| Member | Student ID | Responsibility |
+| --- | --- | --- |
+| Abdullah Kasım Yücel | 23050111001 | Diabetes dataset, preprocessing, LASSO objective function and evaluation metrics |
+| Kaan Yurtseven | 23050151010 | California Housing dataset, preprocessing, experiment pipeline, plots and result tables |
+| Hacı Salih Toker | 23050111008 | ISTA implementation, gradient, soft thresholding and tests |
+| Büşra Dinç | 23050111073 | FISTA implementation, acceleration and tests |
+| Yusuf Karav | 23050111072 | Subgradient Descent implementation, step-size strategy, tests and reference solution |
 
 Each member will contribute their own Python code and commits, write their related report section and prepare one exam question.
 
