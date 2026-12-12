@@ -44,7 +44,7 @@ def rmse(y_true: np.ndarray, y_pred: np.ndarray) -> float:
     float
         Non-negative scalar RMSE value.
     """
-    true_array, prediction_array = _validate_target_vectors(y_true, y_pred)
+    true_array, prediction_array = validate_target_vectors(y_true, y_pred)
 
     # Prediction error vector: e = y_true - y_pred
     errors = true_array - prediction_array
@@ -76,7 +76,7 @@ def r2(y_true: np.ndarray, y_pred: np.ndarray) -> float:
         Coefficient of determination ``R^2`` (1.0 for perfect predictions;
         can be negative if predictions are worse than predicting ``y_bar``).
     """
-    true_array, prediction_array = _validate_target_vectors(y_true, y_pred)
+    true_array, prediction_array = validate_target_vectors(y_true, y_pred)
 
     # Residual sum of squares: SS_res = sum{i=1}^{n} (y_i - y_hat_i)^2
     residuals = true_array - prediction_array

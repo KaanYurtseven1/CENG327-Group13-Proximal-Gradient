@@ -95,15 +95,15 @@ def load_diabetes_data(
     )
 
     # Fit feature standardization exclusively on training data to prevent leakage:
-    #   mu_j    = (1 / n_train) * sum_{i=1}^{n_train} X_train_raw[i, j]
-    #   sigma_j = sqrt((1 / n_train) * sum_{i=1}^{n_train} (X_train_raw[i, j] - mu_j)^2)
+    #   mu_j    = (1 / n_train) * sum{i=1}^{n_train} X_train_raw[i, j]
+    #   sigma_j = sqrt((1 / n_train) * sum{i=1}^{n_train} (X_train_raw[i, j] - mu_j)^2)
     #   X_scaled[:, j] = (X_raw[:, j] - mu_j) / sigma_j
     feature_scaler = StandardScaler()
     X_train = np.asarray(feature_scaler.fit_transform(X_train_raw), dtype=np.float64)
     X_test = np.asarray(feature_scaler.transform(X_test_raw), dtype=np.float64)
 
     # Center targets using only the training mean so the intercept is not penalized:
-    #   y_mean  = (1 / n_train) * sum_{i=1}^{n_train} y_train_raw[i]
+    #   y_mean  = (1 / n_train) * sum{i=1}^{n_train} y_train_raw[i]
     #   y_train = y_train_raw - y_mean
     #   y_test  = y_test_raw  - y_mean
     # Predictions in original units are recovered via: y_hat_original = X @ w + y_mean
