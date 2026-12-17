@@ -224,3 +224,7 @@ __marimo__/
 
 # MacOS files
 .DS_Store
+
+
+# Results
+/results
