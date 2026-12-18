@@ -10,20 +10,24 @@
 
 % Page Layout
 \geometry{margin=0.75in}
-\setlength{\parskip}{0.8em}
+\setlength{\parskip}{0.55em}
 \setlength{\columnsep}{0.25in}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
 
 % Code Listing Style
 \lstset{
     basicstyle=\ttfamily\footnotesize,
     frame=single,
     breaklines=true,
-    captionpos=b
+    captionpos=b,
+    aboveskip=6pt,
+    belowskip=6pt
 }
 
 % Title Page Info
-\title{Project Title}
-\author{Group XX: Name1, Name2, Name3, Name4, Name5}
+\title{Proximal Gradient Methods for LASSO Regression}
+\author{Group 13: Abdullah Kas\i m Y\"ucel, Name2, Name3, Name4, Name5}
 \date{\today}
 
 \begin{document}
@@ -32,36 +36,170 @@
   \begin{@twocolumnfalse}
     \maketitle
     \begin{abstract}
-      Summarize the project's objective, methods, and results (150--200 words).
+      % TODO: Finalize 150--200 word abstract once all team sections are merged.
+      This report investigates first-order optimization methods for LASSO regression by implementing and comparing the Iterative Shrinkage-Thresholding Algorithm (ISTA), Fast ISTA (FISTA), and Subgradient Descent against a high-accuracy \texttt{scikit-learn} reference solver on two real-world regression datasets (Diabetes and California Housing).
     \end{abstract}
-    \vspace{1.5em}
+    \vspace{1.0em}
   \end{@twocolumnfalse}
 ]
 
 \section{Introduction}
-Describe the problem, motivation, and real-life applications.
+% TODO: Add project motivation, background literature, and objectives.
 
 \section{Methodology}
-Explain the methods and algorithms used, including relevant equations like:
+
+\subsection{Shared LASSO Objective Formulation}
+All three optimization methods (ISTA, FISTA, and Subgradient Descent) minimize the same composite convex LASSO objective on standardized features $X \in \mathbb{R}^{n \times p}$ and centered targets $y \in \mathbb{R}^{n}$:
 \begin{equation}
-    y = mx + b
+    F(w) = f(w) + g(w) = \frac{1}{2n}\|Xw - y\|_2^2 + \lambda\|w\|_1,
+    \label{eq:lasso_objective}
 \end{equation}
+where $w \in \mathbb{R}^{p}$ is the regression weight vector, $n$ is the training sample count, $p$ is the number of features, and $\lambda \ge 0$ controls $\ell_1$ regularization. The least-squares term $f(w)$ is smooth with Lipschitz-continuous gradient $\nabla f(w) = \frac{1}{n}X^{\top}(Xw - y)$, while $g(w) = \lambda \sum_{j=1}^{p}|w_j|$ is convex and non-differentiable at $w_j = 0$.
+
+Centering the target with the training mean $\bar{y}_{\text{train}}$ removes the intercept from Eq.~\eqref{eq:lasso_objective} so it is not penalized. This matches \texttt{scikit-learn}'s \texttt{Lasso(alpha=lambda, fit\_intercept=False)} objective identically, allowing exact objective-gap comparisons against a high-accuracy reference solution $w^*$ with optimal value $F^* = F(w^*)$.
+
+% TODO: Add ISTA, FISTA, and Subgradient Descent methodology subsections.
+
+\subsection{Evaluation Metrics}
+Three standardized metrics are implemented in \texttt{evaluation/metrics.py} to evaluate predictive accuracy and sparsity consistently across solvers:
+\begin{itemize}
+    \item \textbf{Root Mean Squared Error (RMSE):} Computed on the test set in original units after restoring the training target mean ($\hat{y}_i = x_i^{\top} w + \bar{y}_{\text{train}}$):
+    \begin{equation}
+        \text{RMSE}(y, \hat{y}) = \sqrt{\frac{1}{n_{\text{test}}} \sum_{i=1}^{n_{\text{test}}} (y_i - \hat{y}_i)^2}.
+    \end{equation}
+    \item \textbf{Coefficient of Determination ($R^2$):} Measures explained variance relative to the test mean $\bar{y}$:
+    \begin{equation}
+        R^2(y, \hat{y}) = 1 - \frac{\sum_{i=1}^{n_{\text{test}}}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{n_{\text{test}}}(y_i - \bar{y})^2}.
+    \end{equation}
+    For constant targets ($\text{SS}_{\text{tot}} = 0$), the function returns $1.0$ when $\text{SS}_{\text{res}} = 0$ and $0.0$ otherwise.
+    \item \textbf{Sparsity:} Fraction of weights with magnitude at or below $\tau = 10^{-6}$ (\texttt{SPARSITY\_TOL}):
+    \begin{equation}
+        \text{Sparsity}(w) = \frac{1}{p} \sum_{j=1}^{p} \mathbb{I}(|w_j| \le \tau) \in [0, 1].
+    \end{equation}
+\end{itemize}
 
 \section{Data and Implementation}
-Briefly describe the dataset, preprocessing steps, and Python implementation. Include a code snippet if relevant:
-\begin{lstlisting}[language=Python, caption=Key Python Code]
-# Example Python code
-import numpy as np
-data = np.loadtxt('data.csv')
+
+\subsection{Diabetes Dataset and Preprocessing}
+The Diabetes dataset~\cite{efron2004lars,sklearn_diabetes} contains $n = 442$ patient records with $p = 10$ physiological features (\texttt{age}, \texttt{sex}, \texttt{bmi}, \texttt{bp}, and serum measurements \texttt{s1}--\texttt{s6}) and a continuous target measuring disease progression after one year.
+
+In \texttt{datasets/diabetes\_data.py}, the unscaled dataset is loaded from \texttt{data/diabetes.csv} (falling back to \texttt{load\_diabetes(as\_frame=True, scaled=False)}) and processed with a leak-free pipeline:
+\begin{enumerate}
+    \item \textbf{Train/Test Split:} 80\%/20\% split via \texttt{train\_test\_split} (\texttt{random\_state=42}), producing $n_{\text{train}} = 353$ training and $n_{\text{test}} = 89$ test samples.
+    \item \textbf{Feature Standardization:} A \texttt{StandardScaler} is fitted exclusively on $X_{\text{train}}$ and then applied to both $X_{\text{train}}$ and $X_{\text{test}}$, preventing test-set leakage and placing all features on a common scale for $\ell_1$ regularization.
+    \item \textbf{Target Centering:} The training target mean ($\bar{y}_{\text{train}} = 153.7365$) is subtracted from $y_{\text{train}}$ and $y_{\text{test}}$, and stored as \texttt{y\_mean} so predictions are converted back to original units via $\hat{y} = X_{\text{test}}w + \bar{y}_{\text{train}}$.
+\end{enumerate}
+
+Numerical checks verify $\max_j |\bar{x}_{\text{train},j}| = 2.10 \times 10^{-15}$, $\max_j |\sigma_{\text{train},j} - 1| = 1.11 \times 10^{-15}$, and $|\bar{y}_{\text{train}}| = 1.48 \times 10^{-14}$.
+
+% TODO: Add California Housing dataset, preprocessing, and experiment pipeline subsection.
+
+\subsection{Objective, Metrics, Testing, and Dashboard}
+The shared objective (\texttt{objective.py} in \texttt{evaluation/}) validates array shapes, finiteness, and $\lambda \ge 0$ before evaluating Eq.~\eqref{eq:lasso_objective} (Listing~\ref{lst:objective}). Unit tests (\texttt{test\_dataset\_diabetes.py}) verify preprocessing invariants, objective math, negative-$\lambda$ rejection, exact agreement of \texttt{rmse()} and \texttt{r2()} with \texttt{scikit-learn}, sparsity boundary behavior, and an end-to-end LASSO fit.
+
+\begin{lstlisting}[language=Python, caption=Core LASSO objective in evaluation/objective.py., label=lst:objective]
+def objective(X, y, weights, reg):
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    # Shape and reg >= 0 checks omitted
+    r = X @ w - y
+    fit = 0.5 * float(np.dot(r, r)) / len(y)
+    l1 = float(reg) * float(np.sum(np.abs(w)))
+    return float(fit + l1)
 \end{lstlisting}
 
+For inspection and presentation, \texttt{main.py} and \texttt{evaluation/dashboard.py} provide an interactive Matplotlib dashboard (launched by default via \texttt{python main.py}, with \texttt{--cli}, \texttt{--check-data}, and \texttt{--run-tests} options). It organizes all results into six tabs---Verification, Summary Table, Convergence, Metrics \& Runtime, Coefficients, and Noise Robustness---with dataset/noise selectors and a live \texttt{pytest} runner verified by \texttt{tests/test\_dashboard.py} (76/76 tests passing).
+
 \section{Results and Discussion}
-Present findings with graphs or screenshots:
 
+\subsection{Diabetes Dataset Benchmark}
+Using $\lambda = 0.05\,\lambda_{\max} = 2.3571$ (selected on clean training data), $\text{max\_iter} = 5000$, and $\text{tol} = 10^{-6}$, Table~\ref{tab:diabetes_results} compares all three solvers across 0\%, 10\%, and 30\% Gaussian target noise.
+
+\begin{table*}[t]
+\centering
+\caption{Diabetes dataset benchmark results ($\lambda = 2.3571$, $\text{max\_iter} = 5000$, $\text{tol} = 10^{-6}$, $\tau = 10^{-6}$).}
+\label{tab:diabetes_results}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\hline
+\textbf{Noise} & \textbf{Algorithm} & \textbf{Obj. Gap} & \textbf{Test RMSE} & \textbf{Test $R^2$} & \textbf{Iters} & \textbf{Time (ms)} & \textbf{Sparsity} \\
+\hline
+0\%  & ISTA                & $2.97\times 10^{-8}$ & 52.9031 & 0.4718 &  197 &  4.68 & 30.0\% \\
+0\%  & FISTA               & $3.68\times 10^{-7}$ & 52.9030 & 0.4718 &  124 &  2.11 & 30.0\% \\
+0\%  & Subgradient Descent & $6.53\times 10^{-4}$ & 52.9030 & 0.4718 & 5000 & 29.02 &  0.0\% \\
+\hline
+10\% & ISTA                & $3.39\times 10^{-8}$ & 52.9704 & 0.4704 &  186 &  2.83 & 30.0\% \\
+10\% & FISTA               & $2.89\times 10^{-7}$ & 52.9704 & 0.4704 &  123 &  2.11 & 30.0\% \\
+10\% & Subgradient Descent & $2.07\times 10^{-3}$ & 52.9704 & 0.4704 & 5000 & 27.46 &  0.0\% \\
+\hline
+30\% & ISTA                & $3.04\times 10^{-8}$ & 53.1315 & 0.4672 &  164 &  2.47 & 30.0\% \\
+30\% & FISTA               & $6.74\times 10^{-8}$ & 53.1315 & 0.4672 &  121 &  2.06 & 30.0\% \\
+30\% & Subgradient Descent & $1.05\times 10^{-3}$ & 53.1314 & 0.4672 & 5000 & 27.41 &  0.0\% \\
+\hline
+\end{tabular}
+\end{table*}
+
+Key findings on the Diabetes dataset:
+\begin{enumerate}
+    \item \textbf{Convex-Optimum Agreement:} Because Eq.~\eqref{eq:lasso_objective} is convex and all solvers converge near the same global minimizer $w^*$, test RMSE ($\approx 52.90$ at 0\% noise) and $R^2$ ($\approx 0.4718$) match across all three methods to four decimal places.
+    \item \textbf{Convergence Speed:} FISTA needs 26\%--37\% fewer iterations than ISTA (121--124 vs.\ 164--197) and achieves the lowest runtime ($\approx 2.1$\,ms). Subgradient Descent uses all 5,000 iterations ($\approx 27$--$29$\,ms) while retaining an objective gap three to four orders of magnitude larger ($\sim 10^{-4}$--$10^{-3}$).
+    \item \textbf{Sparsity:} Soft-thresholding in ISTA and FISTA drives exactly three features (\texttt{age}, \texttt{s2}, \texttt{s4}) to exact $0.0$ (30.0\% sparsity, Support Jaccard $= 1.00$ vs.\ reference), retaining \texttt{bmi} ($\approx 26.10$), \texttt{s5} ($\approx 21.03$), \texttt{bp} ($\approx 14.42$), and \texttt{s3} ($\approx -10.66$) as the strongest predictors. Without thresholding, Subgradient Descent oscillates near zero ($9.5\times 10^{-6}$--$1.5\times 10^{-3}$), yielding 0.0\% sparsity.
+    \item \textbf{Noise Robustness:} Adding up to 30\% target noise increases test RMSE mildly (52.90 to 53.13) and lowers $R^2$ (0.4718 to 0.4672) while preserving stable convergence and 30.0\% proximal sparsity.
+\end{enumerate}
+
+% TODO: Add California Housing experimental results and cross-dataset discussion.
+
+\subsection{Program Output Screenshots}
+Figure~\ref{fig:dash_outputs} presents the program outputs from the interactive dashboard (\texttt{python main.py}), showing automated preprocessing and optimality checks with live \texttt{pytest} verification~(a), the full metric comparison table~(b), and the full-budget and zoomed convergence curves~(c).
+
+\begin{figure*}[p]
+    \centering
+    \includegraphics[width=0.66\textwidth]{../screenshots/dashboard_verification.png}\\[0.25em]
+    {\footnotesize (a) Verification tab: dataset preprocessing, solver optimality/acceleration, and live \texttt{pytest} (76/76 passed).}\\[0.45em]
+    \includegraphics[width=0.66\textwidth]{../screenshots/dashboard_summary.png}\\[0.25em]
+    {\footnotesize (b) Summary Table tab: Diabetes metrics (0\% noise) and compact cross-noise comparison.}\\[0.45em]
+    \includegraphics[width=0.66\textwidth]{../screenshots/dashboard_convergence.png}\\[0.25em]
+    {\footnotesize (c) Convergence tab: Diabetes (0\% noise) full 5,000-iteration budget (left) and zoomed early iterations (right).}
+    \caption{Interactive Matplotlib dashboard program outputs (\texttt{python main.py}) for the LASSO benchmark.}
+    \label{fig:dash_outputs}
+\end{figure*}
+
+\clearpage
 \section{Conclusion}
-Summarize key outcomes and suggest future improvements.
+% TODO: Summarize key outcomes across both datasets and suggest future improvements.
 
-\section*{References}
-List all references, e.g., datasets, websites, or papers.
+{\raggedright
+\begin{thebibliography}{9}
+
+\bibitem{tibshirani1996lasso}
+R.~Tibshirani, ``Regression Shrinkage and Selection via the Lasso,'' \emph{J. R. Stat. Soc. Ser. B}, vol.~58, no.~1, pp.~267--288, 1996. DOI: \href{https://doi.org/10.1111/j.2517-6161.1996.tb02080.x}{10.1111/j.2517-6161.1996.tb02080.x}.
+
+\bibitem{efron2004lars}
+B.~Efron, T.~Hastie, I.~Johnstone, and R.~Tibshirani, ``Least Angle Regression,'' \emph{Ann. Stat.}, vol.~32, no.~2, pp.~407--499, 2004. DOI: \href{https://doi.org/10.1214/009053604000000067}{10.1214/009053604000000067}.
+
+\bibitem{beck2009fista}
+A.~Beck and M.~Teboulle, ``A Fast Iterative Shrinkage-Thresholding Algorithm for Linear Inverse Problems,'' \emph{SIAM J. Imaging Sci.}, vol.~2, no.~1, pp.~183--202, 2009. DOI: \href{https://doi.org/10.1137/080716542}{10.1137/080716542}.
+
+\bibitem{pedregosa2011sklearn}
+F.~Pedregosa et al., ``Scikit-learn: Machine Learning in Python,'' \emph{J. Mach. Learn. Res.}, vol.~12, pp.~2825--2830, 2011. URL: \url{https://jmlr.org/papers/v12/pedregosa11a.html}.
+
+\bibitem{sklearn_diabetes}
+scikit-learn developers, ``\texttt{sklearn.datasets.load\_diabetes},'' 2024. URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_diabetes.html}.
+
+\bibitem{sklearn_lasso}
+scikit-learn developers, ``\texttt{sklearn.linear\_model.Lasso},'' 2024. URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.linear\_model.Lasso.html}.
+
+\bibitem{harris2020numpy}
+C.~R.~Harris et al., ``Array programming with NumPy,'' \emph{Nature}, vol.~585, pp.~357--362, 2020. DOI: \href{https://doi.org/10.1038/s41586-020-2649-2}{10.1038/s41586-020-2649-2}.
+
+\bibitem{hunter2007matplotlib}
+J.~D.~Hunter, ``Matplotlib: A 2D Graphics Environment,'' \emph{Comput. Sci. Eng.}, vol.~9, no.~3, pp.~90--95, 2007. DOI: \href{https://doi.org/10.1109/MCSE.2007.55}{10.1109/MCSE.2007.55}.
+
+% TODO: Add California Housing dataset reference and additional solver references.
+
+\end{thebibliography}
+}
 
 \end{document}
