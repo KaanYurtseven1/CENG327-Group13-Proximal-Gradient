@@ -94,21 +94,22 @@ For a convex composite objective with a Lipschitz-continuous smooth gradient and
 Because the $\ell_1$ penalty is non-differentiable at zero, subgradient descent replaces the gradient with an element of the subdifferential
 \begin{equation}
  \partial F(w)=\frac{1}{n}X^{\top}(Xw-y)+\lambda\,\partial\|w\|_1,
- \qquad
+ \label{eq:subgradient_set}
+\end{equation}
+where the $j$-th component of the subgradient of $\|w\|_1$ satisfies
+\begin{equation}
  (\partial\|w\|_1)_j=
  \begin{cases}
    \{\operatorname{sign}(w_j)\}, & w_j\neq 0,\\
    [-1,1], & w_j=0.
  \end{cases}
- \label{eq:subgradient_set}
+ \label{eq:l1_subdifferential}
 \end{equation}
 In the implementation, the component at zero is chosen as $s_j=0$, which is a valid subgradient. With $g_k=\frac{1}{n}X^{\top}(Xw_k-y)+\lambda s_k$ and $s_{k,j}=\operatorname{sign}(w_{k,j})$ for nonzero coordinates, the update is
-\begin{equation}
- w_{k+1}=w_k-\alpha_k g_k,\qquad
- \alpha_k=\frac{\alpha_0}{\sqrt{k+1}},\qquad
- \alpha_0=\frac{2}{L},
- \label{eq:subgradient_update}
-\end{equation}
+\begin{gather}
+ w_{k+1}=w_k-\alpha_k g_k, \label{eq:subgradient_update}\\
+ \alpha_k=\frac{\alpha_0}{\sqrt{k+1}}, \qquad \alpha_0=\frac{2}{L}, \nonumber
+\end{gather}
 where $L=\lambda_{\max}(X^{\top}X/n)$ is the Lipschitz constant of $\nabla f$ and $k=0,1,2,\ldots$~\cite{boyd_subgradient}. The $\sqrt{\cdot}$ schedule decreases the step size to zero, whereas a constant step does not converge to an exact minimizer for a nonsmooth objective. Since subgradient iterates are not guaranteed to decrease $F$, the implementation returns the best iterate seen so far (including $w_0$) and records the corresponding running-best objective values in its history.
 
 \subsection{Evaluation Metrics}
