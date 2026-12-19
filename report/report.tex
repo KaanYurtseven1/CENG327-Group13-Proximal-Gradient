@@ -87,7 +87,26 @@ Here, $z_k$ is the extrapolated search point and $t_k$ controls the acceleration
 
 For a convex composite objective with a Lipschitz-continuous smooth gradient and an attained minimum, the classical FISTA objective error is bounded by $O(1/k^2)$, compared with $O(1/k)$ for standard ISTA~\cite{beck2009fista}. This is a convergence-rate result, not a guarantee of lower runtime or of an objective decrease at every iteration. The implementation therefore records the actual objective at each iterate.
 
-% TODO: Add Subgradient Descent methodology subsection here (Yusuf).
+\subsection{Subgradient Descent}
+Because the $\ell_1$ penalty is non-differentiable at zero, subgradient descent replaces the gradient with an element of the subdifferential
+\begin{equation}
+ \partial F(w)=\frac{1}{n}X^{\top}(Xw-y)+\lambda\,\partial\|w\|_1,
+ \qquad
+ (\partial\|w\|_1)_j=
+ \begin{cases}
+   \{\operatorname{sign}(w_j)\}, & w_j\neq 0,\\
+   [-1,1], & w_j=0.
+ \end{cases}
+ \label{eq:subgradient_set}
+\end{equation}
+In the implementation, the component at zero is chosen as $s_j=0$, which is a valid subgradient. With $g_k=\frac{1}{n}X^{\top}(Xw_k-y)+\lambda s_k$ and $s_{k,j}=\operatorname{sign}(w_{k,j})$ for nonzero coordinates, the update is
+\begin{equation}
+ w_{k+1}=w_k-\alpha_k g_k,\qquad
+ \alpha_k=\frac{\alpha_0}{\sqrt{k+1}},\qquad
+ \alpha_0=\frac{2}{L},
+ \label{eq:subgradient_update}
+\end{equation}
+where $L=\lambda_{\max}(X^{\top}X/n)$ is the Lipschitz constant of $\nabla f$ and $k=0,1,2,\ldots$~\cite{boyd_subgradient}. The $\sqrt{\cdot}$ schedule decreases the step size to zero, whereas a constant step does not converge to an exact minimizer for a nonsmooth objective. Since subgradient iterates are not guaranteed to decrease $F$, the implementation returns the best iterate seen so far (including $w_0$) and records the corresponding running-best objective values in its history.
 
 \subsection{Evaluation Metrics}
 Three standardized metrics are implemented in \texttt{evaluation/metrics.py} to evaluate predictive accuracy and sparsity consistently across solvers:
@@ -187,6 +206,11 @@ or when the iteration budget is exhausted. The shared experiments use $\texttt{t
 The function returns the final weights, objective history (including the initial objective), iteration count, and elapsed time in seconds. The initial weight vector is copied to prevent in-place modification. Ten unit-test cases in \texttt{tests/test\_fista.py} cover the result interface, preservation of the input vector, agreement with scikit-learn Lasso, the third-iteration momentum update, sparsity and large regularization, zero iterations, a zero feature matrix, and invalid parameters. The reference test compares the recovered coefficients with absolute tolerance $10^{-6}$ and the objective with absolute tolerance $10^{-8}$ (alongside the test library's relative tolerance defaults).
 
 \textbf{Individual contribution:} B\"u\c{s}ra Din\c{c} contributed the FISTA solver and its unit tests. AI assistance was used in developing the initial implementation, tests, and report draft; the implementation was checked through the shared unit tests and reference comparisons.
+
+\subsection{Subgradient Descent Implementation and Unit Testing}
+The solver is implemented in \texttt{algorithms/subgradient.py}. It uses the precomputed Gram matrix $G=X^{\top}X/n$ and $c=X^{\top}y/n$ so that $\nabla f(w)=Gw-c$ and the objective is evaluated in $O(p^2)$ per iteration; this is algebraically identical to calling the shared gradient and objective functions. It returns the shared result dictionary (\texttt{weights}, \texttt{objective\_history}, \texttt{iterations}, \texttt{execution\_time}) and leaves $w_0$ unchanged. The scikit-learn reference solution and the KKT residual, coefficient-error and support-Jaccard checks are implemented in \texttt{evaluation/reference.py}. The test suite in \texttt{tests/test\_subgradient.py} contains 39 tests covering the subgradient definition, step-size schedules, solver contracts, edge cases, reference optimality and comparison of ISTA, FISTA and subgradient descent against the reference.
+
+\textbf{Individual contribution:} Yusuf Karav implemented the subgradient descent solver, the scikit-learn reference solution and the related tests. AI assistance was used in developing the initial implementation, tests and report draft; the implementation was checked through the shared unit tests and reference comparisons.
 
 \section{Results and Discussion}
 
@@ -317,7 +341,8 @@ J.~D.~Hunter, ``Matplotlib: A 2D Graphics Environment,'' \emph{Comput. Sci. Eng.
 \bibitem{sklearn_housing}
 scikit-learn developers, ``California Housing dataset.'' URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_california_housing.html}.
 
-% TODO: Add additional solver references.
+\bibitem{boyd_subgradient}
+S.~Boyd, L.~Xiao, and A.~Mutapcic, ``Subgradient Methods,'' Lecture notes, Stanford University, EE392o. URL: \url{https://web.stanford.edu/class/ee392o/subgrad_method.pdf}.
 
 \end{thebibliography}
 }
