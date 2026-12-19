@@ -92,7 +92,31 @@ In \texttt{datasets/diabetes\_data.py}, the unscaled dataset is loaded from \tex
 
 Numerical checks verify $\max_j |\bar{x}_{\text{train},j}| = 2.10 \times 10^{-15}$, $\max_j |\sigma_{\text{train},j} - 1| = 1.11 \times 10^{-15}$, and $|\bar{y}_{\text{train}}| = 1.48 \times 10^{-14}$.
 
-% TODO: Add California Housing dataset, preprocessing, and experiment pipeline subsection.
+\subsection{California Housing Dataset and Preprocessing}
+The California Housing dataset~\cite{sklearn_housing} contains 20,640 observations and eight numerical features: median income, house age, average rooms, average bedrooms, population, average occupancy, latitude, and longitude. The target is median house value in units of \$100,000.
+
+In \texttt{datasets/housing\_data.py}, the CSV data are checked for non-finite values and split into 16,512 training and 4,128 test observations using an 80\%/20\% split with random state 42. Feature standardization uses only training statistics:
+\begin{equation}
+ x'_{ij}=\frac{x_{ij}-\mu_j^{\mathrm{train}}}{\sigma_j^{\mathrm{train}}}.
+\end{equation}
+The same transformation is applied to the test features. Both target sets are centered using the training mean (approximately 2.0719), which is restored when computing predictions. This prevents test-set leakage and avoids penalizing an intercept.
+
+Numerical checks yield maximum absolute training feature mean $3.88\times10^{-13}$, maximum deviation from unit standard deviation $2.13\times10^{-14}$, and absolute centered training target mean $3.44\times10^{-17}$.
+
+\subsection{Experiment Pipeline and Gaussian Noise}
+The shared pipeline in \texttt{evaluation/experiments.py} compares all three solvers under identical dataset and noise conditions. The regularization parameter is selected from clean training data as
+\begin{equation}
+ \lambda=0.05\lambda_{\max},\qquad
+ \lambda_{\max}=\frac{\|X^\top y\|_\infty}{n}.
+\end{equation}
+It remains fixed across noise levels for each dataset. Gaussian perturbations are added only to the training targets:
+\begin{equation}
+ \tilde y=y+\alpha\sigma_y(z-\bar z\mathbf{1}),
+ \quad z_i\sim\mathcal{N}(0,1),
+\end{equation}
+where $\alpha\in\{0,0.1,0.3\}$ and $\sigma_y$ is the clean training target standard deviation. Centering the noise preserves the target mean. Seeds 42 and 43 are used for Diabetes and California Housing, respectively; the same draws are scaled at each noise level. Test targets remain clean.
+
+All solvers start from zero weights with a budget of 5,000 iterations and tolerance $10^{-6}$. A scikit-learn Lasso reference is computed for each dataset and noise condition with tolerance $10^{-12}$ and a maximum of 200,000 iterations. The 18 solver runs record objective histories, coefficients, iteration counts, runtimes, RMSE, $R^2$, and sparsity. Housing pipeline tests check preprocessing, training-only regularization selection, experiment execution, and noise reproducibility and scaling.
 
 \subsection{Objective, Metrics, Testing, and Dashboard}
 The shared objective (\texttt{objective.py} in \texttt{evaluation/}) validates array shapes, finiteness, and $\lambda \ge 0$ before evaluating Eq.~\eqref{eq:lasso_objective} (Listing~\ref{lst:objective}). Unit tests (\texttt{test\_dataset\_diabetes.py}) verify preprocessing invariants, objective math, negative-$\lambda$ rejection, exact agreement of \texttt{rmse()} and \texttt{r2()} with \texttt{scikit-learn}, sparsity boundary behavior, and an end-to-end LASSO fit.
@@ -149,7 +173,44 @@ Key findings on the Diabetes dataset:
     \item \textbf{Noise Robustness:} Adding up to 30\% target noise increases test RMSE mildly (52.90 to 53.13) and lowers $R^2$ (0.4718 to 0.4672) while preserving stable convergence and 30.0\% proximal sparsity.
 \end{enumerate}
 
-% TODO: Add California Housing experimental results and cross-dataset discussion.
+\subsection{California Housing Dataset Benchmark}
+For California Housing, $\lambda\approx0.039926$. Table~\ref{tab:housing_results} reports the results across all three noise levels.
+\begin{table*}[t]
+\centering
+\caption{California Housing benchmark ($\lambda\approx0.039926$, maximum 5,000 iterations, tolerance and sparsity threshold $10^{-6}$).}
+\label{tab:housing_results}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\hline
+\textbf{Noise} & \textbf{Algorithm} & \textbf{Obj. Gap} & \textbf{Test RMSE} & \textbf{Test $R^2$} & \textbf{Iters} & \textbf{Time (ms)} & \textbf{Sparsity} \\
+\hline
+0\% & ISTA & $3.04\times10^{-11}$ & 0.76882 & 0.54893 & 307 & 65.20 & 25.0\% \\
+0\% & FISTA & $1.22\times10^{-10}$ & 0.76881 & 0.54894 & 244 & 110.71 & 25.0\% \\
+0\% & Subgradient Descent & $7.62\times10^{-7}$ & 0.76883 & 0.54892 & 5000 & 82.96 & 12.5\% \\
+\hline
+10\% & ISTA & $2.83\times10^{-11}$ & 0.76916 & 0.54853 & 298 & 62.95 & 37.5\% \\
+10\% & FISTA & $5.50\times10^{-10}$ & 0.76915 & 0.54855 & 205 & 39.98 & 37.5\% \\
+10\% & Subgradient Descent & $1.26\times10^{-7}$ & 0.76916 & 0.54854 & 5000 & 42.39 & 0.0\% \\
+\hline
+30\% & ISTA & $2.91\times10^{-11}$ & 0.76962 & 0.54799 & 297 & 56.29 & 37.5\% \\
+30\% & FISTA & $1.20\times10^{-9}$ & 0.76963 & 0.54798 & 187 & 35.28 & 37.5\% \\
+30\% & Subgradient Descent & $1.62\times10^{-6}$ & 0.76960 & 0.54801 & 5000 & 40.75 & 0.0\% \\
+\hline
+\end{tabular}
+\end{table*}
+
+\begin{enumerate}
+\item \textbf{Prediction and optimality:} At zero noise, all solvers achieve RMSE near 0.7688 and $R^2$ near 0.5489. ISTA and FISTA obtain objective gaps of $3.04\times10^{-11}$ and $1.22\times10^{-10}$, respectively, compared with $7.62\times10^{-7}$ for Subgradient Descent.
+\item \textbf{Convergence:} FISTA requires 20.5\%, 31.2\%, and 37.0\% fewer iterations than ISTA at 0\%, 10\%, and 30\% noise, respectively. Subgradient Descent uses the full iteration budget in every case.
+\item \textbf{Sparsity:} ISTA and FISTA yield 25\% sparsity at zero noise and 37.5\% at higher noise levels (two and three near-zero coefficients out of eight). Subgradient Descent yields 12.5\% and then 0\% sparsity.
+\item \textbf{Noise robustness:} ISTA's RMSE increases by approximately 0.104\% from zero to 30\% noise, with a small decrease in $R^2$. The other solvers show similar predictive trends. These observations apply to the tested noise realizations and settings only.
+\end{enumerate}
+
+\subsection{Cross-Dataset Discussion}
+FISTA requires fewer iterations than ISTA in all six dataset-noise combinations, consistent with its accelerated convergence theory~\cite{beck2009fista}. Both proximal methods achieve smaller objective gaps and higher sparsity than Subgradient Descent, while test prediction metrics remain similar within each condition. Soft-thresholding explains the proximal methods' ability to produce sparse coefficients.
+
+Iteration efficiency does not guarantee lower wall-clock time: in the recorded noise-free Housing run, FISTA takes 110.71 ms compared with 65.20 ms for ISTA. Subgradient Descent also precomputes the Gram matrix, reducing subsequent gradient costs. Runtime comparisons therefore reflect implementation choices and measurement variability as well as algorithmic behavior. The reported Housing timings are from a dashboard run and need not match the timing run used for the Diabetes table. Repeated timing trials and additional noise seeds would strengthen the comparison.
 
 \subsection{Program Output Screenshots}
 Figure~\ref{fig:dash_outputs} presents the program outputs from the interactive dashboard (\texttt{python main.py}), showing automated preprocessing and optimality checks with live \texttt{pytest} verification~(a), the full metric comparison table~(b), and the full-budget and zoomed convergence curves~(c).
@@ -197,7 +258,10 @@ C.~R.~Harris et al., ``Array programming with NumPy,'' \emph{Nature}, vol.~585, 
 \bibitem{hunter2007matplotlib}
 J.~D.~Hunter, ``Matplotlib: A 2D Graphics Environment,'' \emph{Comput. Sci. Eng.}, vol.~9, no.~3, pp.~90--95, 2007. DOI: \href{https://doi.org/10.1109/MCSE.2007.55}{10.1109/MCSE.2007.55}.
 
-% TODO: Add California Housing dataset reference and additional solver references.
+\bibitem{sklearn_housing}
+scikit-learn developers, ``California Housing dataset.'' URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_california_housing.html}.
+
+% TODO: Add additional solver references.
 
 \end{thebibliography}
 }
