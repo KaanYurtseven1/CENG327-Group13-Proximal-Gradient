@@ -76,13 +76,16 @@ where $\lambda_{\max}(X^{\top}X)$ denotes the largest eigenvalue of the Gram mat
 \end{equation}
 
 Starting from $w_0=z_0=0$ and $t_0=1$, at each iteration $k\geq 0$, FISTA computes
-\begin{align}
- w_{k+1}&=S_{\eta\lambda}\bigl(z_k-\eta\nabla f(z_k)\bigr),\\
- t_{k+1}&=\frac{1+\sqrt{1+4t_k^2}}{2},\\
- z_{k+1}&=w_{k+1}
- +\frac{t_k-1}{t_{k+1}}(w_{k+1}-w_k).
- \label{eq:fista_momentum}
-\end{align}
+\begin{equation}
+\begin{aligned}
+w_{k+1} &= S_{\eta\lambda}
+\bigl(z_k-\eta\nabla f(z_k)\bigr),\\
+t_{k+1} &= \frac{1+\sqrt{1+4t_k^2}}{2},\\
+z_{k+1} &= w_{k+1}
++\frac{t_k-1}{t_{k+1}}(w_{k+1}-w_k).
+\end{aligned}
+\label{eq:fista_momentum}
+\end{equation}
 Here, $z_k$ is the extrapolated search point and $t_k$ controls the acceleration. Unlike ISTA, which evaluates the gradient at $w_k$, FISTA evaluates it at $z_k$. Soft-thresholding permits exact zero coefficients and thus preserves the sparsity-inducing effect of LASSO.
 
 For a convex composite objective with a Lipschitz-continuous smooth gradient and an attained minimum, the classical FISTA objective error is bounded by $O(1/k^2)$, compared with $O(1/k)$ for standard ISTA~\cite{beck2009fista}. This is a convergence-rate result, not a guarantee of lower runtime or of an objective decrease at every iteration. The implementation therefore records the actual objective at each iterate.
