@@ -36,8 +36,28 @@
   \begin{@twocolumnfalse}
     \maketitle
     \begin{abstract}
-      % TODO: Finalize 150--200 word abstract once all team sections are merged.
-      This report investigates first-order optimization methods for LASSO regression by implementing and comparing the Iterative Shrinkage-Thresholding Algorithm (ISTA), Fast ISTA (FISTA), and Subgradient Descent against a high-accuracy \texttt{scikit-learn} reference solver on two real-world regression datasets (Diabetes and California Housing).
+      This report investigates the performance of three first-order
+        optimization methods for LASSO regression: the Iterative
+        Shrinkage-Thresholding Algorithm (ISTA), Fast ISTA (FISTA),
+        and Subgradient Descent. The methods are implemented in
+        Python and evaluated on the Diabetes and California Housing
+        datasets using a shared experimental pipeline. Feature
+        standardization, target centering, initialization, and
+        regularization are controlled to ensure a fair comparison.
+        Gaussian noise at levels of 0\%, 10\%, and 30\% is introduced
+        into the training targets to assess noise robustness.
+        A high-accuracy scikit-learn Lasso solver serves as the
+        numerical reference. Performance is evaluated using objective
+        gap, iteration count, execution time, test RMSE, $R^2$,
+        and coefficient sparsity. Across all six dataset-noise
+        combinations, FISTA requires approximately 20--37\% fewer
+        iterations than ISTA, while Subgradient Descent exhausts
+        the 5,000-iteration budget. Both proximal methods achieve
+        smaller objective gaps and greater sparsity than Subgradient
+        Descent, despite comparable predictive accuracy. The results
+        demonstrate the advantages of proximal methods for non-smooth
+        optimization and highlight the distinction between iteration
+        efficiency and actual computational runtime.
     \end{abstract}
     \vspace{1.0em}
   \end{@twocolumnfalse}
@@ -358,7 +378,42 @@ Figure~\ref{fig:dash_outputs} presents the program outputs from the interactive 
 
 \clearpage
 \section{Conclusion}
-% TODO: Summarize key outcomes across both datasets and suggest future improvements.
+This project successfully implemented and compared ISTA,
+FISTA, and Subgradient Descent for solving the LASSO
+regression problem on the Diabetes and California Housing
+datasets. A shared preprocessing and experimental pipeline,
+together with a high-accuracy scikit-learn reference solver,
+enabled a consistent comparison under different Gaussian
+noise conditions.
+
+The experimental results demonstrate that ISTA and FISTA
+are more effective than Subgradient Descent in terms of
+numerical optimality and coefficient sparsity. FISTA
+consistently requires approximately 20--37\% fewer
+iterations than ISTA across all tested conditions, whereas
+Subgradient Descent reaches the maximum budget of 5,000
+iterations in every experiment. However, fewer iterations
+do not necessarily guarantee shorter execution times.
+ISTA also achieves slightly smaller final objective gaps
+than FISTA in the recorded experiments.
+
+Although the three methods produce similar test RMSE and
+$R^2$ values within each experimental condition, the
+proximal methods recover sparse solutions more effectively
+through soft-thresholding. Increasing the training target
+noise to 30\% results in only modest deterioration in
+predictive performance for both datasets under the tested
+settings.
+
+Overall, the findings support the effectiveness of proximal
+gradient methods for non-smooth regularized optimization.
+FISTA offers improved iteration efficiency, while ISTA
+provides a competitive and reliable alternative. Future
+work could investigate larger and higher-dimensional
+datasets, additional regularization parameters, multiple
+noise realizations, alternative stopping criteria, and
+repeated runtime measurements to strengthen the experimental
+comparison.
 
 {\raggedright
 \begin{thebibliography}{9}
