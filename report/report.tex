@@ -27,7 +27,7 @@
 
 % Title Page Info
 \title{Proximal Gradient Methods for LASSO Regression}
-\author{Group 13: Abdullah Kas\i m Y\"ucel, Name2, Name3, B\"u\c{s}ra Din\c{c}, Name5}
+\author{Group 13: Abdullah Kas\i m Y\"ucel, Kaan Yurtseven, Hac\i\ Salih Toker, B\"u\c{s}ra Din\c{c}, Yusuf Karav}
 \date{\today}
 
 \begin{document}
@@ -60,7 +60,25 @@ where $w \in \mathbb{R}^{p}$ is the regression weight vector, $n$ is the trainin
 
 Centering the target with the training mean $\bar{y}_{\text{train}}$ removes the intercept from Eq.~\eqref{eq:lasso_objective} so it is not penalized. This matches \texttt{scikit-learn}'s \texttt{Lasso(alpha=lambda, fit\_intercept=False)} objective identically, allowing exact objective-gap comparisons against a high-accuracy reference solution $w^*$ with optimal value $F^* = F(w^*)$.
 
-% TODO: Add ISTA methodology subsection here (Salih).
+\subsection{Iterative Shrinkage-Thresholding Algorithm (ISTA)}
+ISTA is the proximal gradient method applied to the composite objective in Eq.~\eqref{eq:lasso_objective}~\cite{beck2009fista}. Each iteration takes a gradient step on the smooth term $f$ and then applies the proximal operator of the non-smooth term $g$. The gradient $\nabla f(w)=\frac{1}{n}X^{\top}(Xw-y)$ is Lipschitz continuous with constant
+\begin{equation}
+ L=\lambda_{\max}\!\left(\tfrac{1}{n}X^{\top}X\right)=\frac{\|X\|_2^2}{n},
+ \label{eq:ista_lipschitz}
+\end{equation}
+because the Hessian of $f$ is $X^{\top}X/n$. The proximal operator of $\theta\|\cdot\|_1$ is the element-wise soft-thresholding function $S_{\theta}(u_j)=\operatorname{sign}(u_j)\max\{|u_j|-\theta,0\}$, which shrinks every entry by $\theta$ and sets entries with $|u_j|\le\theta$ exactly to zero.
+
+With the fixed step size $\eta=1/L$ and $w_0=0$, ISTA iterates, for $k=0,1,2,\ldots$,
+\begin{equation}
+ w_{k+1}=S_{\lambda/L}\!\left(w_k-\frac{1}{L}\nabla f(w_k)\right),
+ \label{eq:ista_update}
+\end{equation}
+Because $\eta=1/L$, every step minimizes a quadratic upper bound of $f$ plus $g$, so the objective is non-increasing, $F(w_{k+1})\le F(w_k)$. For this convex problem the objective error satisfies
+\begin{equation}
+ F(w_k)-F^{*}\le\frac{L\,\|w_0-w^{*}\|_2^2}{2k},
+ \label{eq:ista_rate}
+\end{equation}
+that is, an $O(1/k)$ rate~\cite{beck2009fista}. The soft-thresholding step is what lets ISTA return coefficients that are exactly zero, unlike a plain (sub)gradient update.
 
 \subsection{Fast Iterative Shrinkage-Thresholding Algorithm (FISTA)}
 FISTA, introduced by Beck and Teboulle~\cite{beck2009fista}, accelerates the proximal gradient method through an extrapolation step based on consecutive iterates. For the objective in Eq.~\eqref{eq:lasso_objective}, the gradient of the smooth term has Lipschitz constant
@@ -187,6 +205,30 @@ def objective(X, y, weights, reg):
 
 For inspection and presentation, \texttt{main.py} and \texttt{evaluation/dashboard.py} provide an interactive Matplotlib dashboard (launched by default via \texttt{python main.py}, with \texttt{--cli}, \texttt{--check-data}, and \texttt{--run-tests} options). It organizes all results into six tabs---Verification, Summary Table, Convergence, Metrics \& Runtime, Coefficients, and Noise Robustness---with dataset/noise selectors and a live \texttt{pytest} runner verified by \texttt{tests/test\_dashboard.py} (76/76 tests passing).
 
+\subsection{ISTA Implementation and Unit Testing}
+The shared numerical helpers are implemented in \texttt{algorithms/common.py}: \texttt{gradient} evaluates $\frac{1}{n}X^{\top}(Xw-y)$, \texttt{soft\_threshold} applies $S_{\theta}$ element-wise and rejects negative thresholds, and \texttt{lipschitz\_constant} computes Eq.~\eqref{eq:ista_lipschitz} from the spectral norm of $X$. FISTA reuses these functions, so both proximal methods share one numerical formulation. The ISTA solver in \texttt{algorithms/ista.py} applies Eq.~\eqref{eq:ista_update}; Listing~\ref{lst:ista} shows its main loop.
+
+\begin{lstlisting}[language=Python, caption=Core ISTA loop in algorithms/ista.py (simplified)., label=lst:ista]
+for _ in range(max_iter):
+  w_old = w
+  g = gradient(X, y, w_old)
+  w = soft_threshold(
+      w_old - step * g,
+      lam * step)
+  iterations += 1
+  hist.append(
+      objective(X, y, w, lam))
+  d = norm(w - w_old)
+  if d / max(1, norm(w_old)) < tol:
+    break
+\end{lstlisting}
+
+The solver uses the same relative weight-change stopping rule and iteration budget as FISTA, so a zero tolerance disables early stopping. It rejects $\lambda<0$ and a negative iteration budget, copies $w_0$ so the caller's vector is not modified, and records the initial objective followed by one value per iteration. If $L=0$ (a zero feature matrix), the gradient is zero and the step size is set to 1, so a single soft-thresholding step gives the minimizer. The function returns the shared result dictionary (\texttt{weights}, \texttt{objective\_history}, \texttt{iterations}, \texttt{execution\_time}).
+
+Fourteen unit tests in \texttt{tests/test\_ista.py} cover both the helpers and the solver. Soft-thresholding is checked on known values, with a zero threshold (identity) and a negative threshold (error). The gradient is compared with the closed-form expression and central finite differences, and must vanish at the least-squares solution. The Lipschitz constant must equal the largest eigenvalue of $X^{\top}X/n$ and satisfy $\|\nabla f(u)-\nabla f(v)\|_2\le L\|u-v\|_2$. For the solver, the tests check the result dictionary, that $w_0$ is unchanged, that the objective history is non-increasing, agreement with \texttt{scikit-learn} \texttt{Lasso(fit\_intercept=False)} (coefficients within $10^{-5}$), all-zero weights for a large $\lambda$, exact zeros in a sparse problem, and a zero iteration budget.
+
+\textbf{Individual contribution:} Hac\i\ Salih Toker implemented the shared helpers (\texttt{gradient}, \texttt{soft\_threshold}, \texttt{lipschitz\_constant}), the ISTA solver and their unit tests. AI assistance was used in developing the initial implementation, tests and report draft; the implementation was checked through the shared unit tests and reference comparisons.
+
 \subsection{FISTA Implementation and Unit Testing}
 The FISTA solver is implemented in \texttt{algorithms/fista.py}. It reuses \texttt{gradient}, \texttt{soft\_threshold}, and \texttt{lipschitz\_constant} from \texttt{algorithms/common.py}, together with the shared objective function, so its numerical formulation is consistent with ISTA. Listing~\ref{lst:fista} shows the central update for $L>0$.
 
@@ -292,6 +334,9 @@ For California Housing, $\lambda\approx0.039926$. Table~\ref{tab:housing_results
 FISTA requires fewer iterations than ISTA in all six dataset-noise combinations, consistent with its accelerated convergence theory~\cite{beck2009fista}. Both proximal methods achieve smaller objective gaps and higher sparsity than Subgradient Descent, while test prediction metrics remain similar within each condition. Soft-thresholding explains the proximal methods' ability to produce sparse coefficients.
 
 Iteration efficiency does not guarantee lower wall-clock time: in the recorded noise-free Housing run, FISTA takes 110.71 ms compared with 65.20 ms for ISTA. Subgradient Descent also precomputes the Gram matrix, reducing subsequent gradient costs. Runtime comparisons therefore reflect implementation choices and measurement variability as well as algorithmic behavior. The reported Housing timings are from a dashboard run and need not match the timing run used for the Diabetes table. Repeated timing trials and additional noise seeds would strengthen the comparison.
+
+\subsection{ISTA-Specific Findings}
+ISTA reaches the smallest objective gap of the three methods in all six tested conditions ($2.97\times10^{-8}$--$3.39\times10^{-8}$ for Diabetes and $2.83\times10^{-11}$--$3.04\times10^{-11}$ for California Housing), while producing the same sparsity as FISTA. It needs more iterations than FISTA (164--197 for Diabetes and 297--307 for Housing), which matches its $O(1/k)$ rate. Because each ISTA iteration costs about the same as a FISTA iteration, the extra iterations usually mean a longer runtime, but not always: in the noise-free Housing run ISTA finished in 65.20\,ms compared with 110.71\,ms for FISTA. Unlike Subgradient Descent, ISTA does not need to keep track of the best iterate, because its objective never increases.
 
 \subsection{FISTA-Specific Findings}
 The results in Tables~\ref{tab:diabetes_results} and~\ref{tab:housing_results} show that FISTA uses fewer iterations than ISTA in all six tested conditions (approximately 20.5\%--37.1\% fewer). FISTA retains the same reported sparsity as ISTA, with very similar test RMSE and $R^2$. Its final objective gaps are at most $3.68\times 10^{-7}$ for Diabetes and $1.20\times 10^{-9}$ for California Housing. The acceleration improves iteration efficiency in these experiments, but it does not imply that FISTA always gives a more accurate solution or shorter wall-clock time: its objective gaps are slightly larger than ISTA's in the recorded runs, and its noise-free Housing runtime is higher. These comparisons depend on the stopping rule, iteration budget, and measured experimental conditions.
