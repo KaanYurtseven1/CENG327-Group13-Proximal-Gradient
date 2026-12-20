@@ -59,7 +59,7 @@ python download_data.py
 python main.py
 ```
 
-**Current status:** starter structure. The data download script is provided; the preprocessing, algorithms and experiment pipeline are assigned to team members and are not yet implemented. See [CONTRIBUTING.md](CONTRIBUTING.md) for the proposed shared interfaces.
+**Current status:** The project is complete. ISTA, FISTA, and Subgradient Descent have been implemented, tested, and evaluated on the Diabetes and California Housing datasets. The application includes an interactive dashboard, experimental results, and reference verification. See [CONTRIBUTING.md](CONTRIBUTING.md) for the proposed shared interfaces.
 
 ## References
 
