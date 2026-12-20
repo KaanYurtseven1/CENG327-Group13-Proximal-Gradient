@@ -1,4 +1,4 @@
-\documentclass[12pt,a4paper,twocolumn]{article}
+\documentclass[11pt,a4paper,twocolumn]{article}
 
 % Packages
 \usepackage[utf8]{inputenc}
@@ -6,24 +6,33 @@
 \usepackage{graphicx}
 \usepackage{geometry}
 \usepackage{listings}
+\usepackage{placeins}
 \usepackage{hyperref}
 
 % Page Layout
 \geometry{margin=0.75in}
-\setlength{\parskip}{0.8em}
+\setlength{\parskip}{0.35em}
 \setlength{\columnsep}{0.25in}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
 
 % Code Listing Style
 \lstset{
     basicstyle=\ttfamily\footnotesize,
     frame=single,
     breaklines=true,
-    captionpos=b
+    captionpos=b,
+    aboveskip=6pt,
+    belowskip=6pt
 }
 
 % Title Page Info
-\title{Project Title}
-\author{Group XX: Name1, Name2, Name3, Name4, Name5}
+\title{Proximal Gradient Methods for LASSO Regression}
+\author{
+    \textbf{Group 13}\\[0.4em]
+    Abdullah Kas\i m Y\"ucel, Kaan Yurtseven,\\
+    Hac\i\ Salih Toker, B\"u\c{s}ra Din\c{c}, Yusuf Karav
+}
 \date{\today}
 
 \begin{document}
@@ -32,36 +41,447 @@
   \begin{@twocolumnfalse}
     \maketitle
     \begin{abstract}
-      Summarize the project's objective, methods, and results (150--200 words).
+      This report investigates the performance of three first-order
+        optimization methods for LASSO regression: the Iterative
+        Shrinkage-Thresholding Algorithm (ISTA), Fast ISTA (FISTA),
+        and Subgradient Descent. The methods are implemented in
+        Python and evaluated on the Diabetes and California Housing
+        datasets using a shared experimental pipeline. Feature
+        standardization, target centering, initialization, and
+        regularization are controlled to ensure a fair comparison.
+        Gaussian noise at levels of 0\%, 10\%, and 30\% is introduced
+        into the training targets to assess noise robustness.
+        A high-accuracy scikit-learn Lasso solver serves as the
+        numerical reference. Performance is evaluated using objective
+        gap, iteration count, execution time, test RMSE, $R^2$,
+        and coefficient sparsity. Across all six dataset-noise
+        combinations, FISTA requires approximately 20--37\% fewer
+        iterations than ISTA, while Subgradient Descent exhausts
+        the 5,000-iteration budget. Both proximal methods achieve
+        smaller objective gaps and greater sparsity than Subgradient
+        Descent, despite comparable predictive accuracy. The results
+        demonstrate the advantages of proximal methods for non-smooth
+        optimization and highlight the distinction between iteration
+        efficiency and actual computational runtime.
     \end{abstract}
-    \vspace{1.5em}
+    \vspace{1.0em}
   \end{@twocolumnfalse}
 ]
 
 \section{Introduction}
-Describe the problem, motivation, and real-life applications.
+Regression models are widely used to predict continuous outcomes from observed features, for example disease progression in health-related data and property values in housing data. Ordinary least squares minimizes prediction error on the training set, but correlated or weakly informative features can make the estimated coefficients difficult to interpret. LASSO (Least Absolute Shrinkage and Selection Operator) addresses this issue by adding an $\ell_1$ penalty to the least-squares objective, encouraging some coefficients to become exactly zero~\cite{tibshirani1996lasso}. The resulting optimization problem is convex but non-smooth, making a standard gradient update alone insufficient to handle the penalty.
+
+This project investigates three first-order methods for solving the same LASSO regression problem: ISTA, its accelerated variant FISTA, and Subgradient Descent. ISTA handles the non-smooth regularization term through proximal updates, FISTA accelerates convergence through momentum~\cite{beck2009fista}, and Subgradient Descent provides a baseline for comparison. The methods are evaluated on the Diabetes and California Housing datasets under identical preprocessing, initialization, regularization, and noise conditions. A high-accuracy scikit-learn Lasso solution serves as a reference~\cite{sklearn_lasso}. The main objective is to examine the trade-offs between numerical convergence, computational cost, prediction accuracy, coefficient sparsity, and sensitivity to Gaussian noise in training targets.
 
 \section{Methodology}
-Explain the methods and algorithms used, including relevant equations like:
+
+\subsection{Shared LASSO Objective Formulation}
+All three optimization methods (ISTA, FISTA, and Subgradient Descent) minimize the same composite convex LASSO objective on standardized features $X \in \mathbb{R}^{n \times p}$ and centered targets $y \in \mathbb{R}^{n}$:
 \begin{equation}
-    y = mx + b
+    F(w) = f(w) + g(w) = \frac{1}{2n}\|Xw - y\|_2^2 + \lambda\|w\|_1,
+    \label{eq:lasso_objective}
+\end{equation}
+where $w \in \mathbb{R}^{p}$ is the regression weight vector, $n$ is the training sample count, $p$ is the number of features, and $\lambda \ge 0$ controls $\ell_1$ regularization. The least-squares term $f(w)$ is smooth with Lipschitz-continuous gradient $\nabla f(w) = \frac{1}{n}X^{\top}(Xw - y)$, while $g(w) = \lambda \sum_{j=1}^{p}|w_j|$ is convex and non-differentiable at $w_j = 0$.
+
+Centering the target with the training mean $\bar{y}_{\text{train}}$ removes the intercept from Eq.~\eqref{eq:lasso_objective} so it is not penalized. This matches \texttt{scikit-learn}'s \texttt{Lasso(alpha=lambda, fit\_intercept=False)} objective identically, allowing exact objective-gap comparisons against a high-accuracy reference solution $w^*$ with optimal value $F^* = F(w^*)$.
+
+\subsection{Iterative Shrinkage-Thresholding Algorithm (ISTA)}
+ISTA is the proximal gradient method applied to the composite objective in Eq.~\eqref{eq:lasso_objective}~\cite{beck2009fista}. Each iteration takes a gradient step on the smooth term $f$ and then applies the proximal operator of the non-smooth term $g$. The gradient $\nabla f(w)=\frac{1}{n}X^{\top}(Xw-y)$ is Lipschitz continuous with constant
+\begin{equation}
+ L=\lambda_{\max}\!\left(\tfrac{1}{n}X^{\top}X\right)=\frac{\|X\|_2^2}{n},
+ \label{eq:ista_lipschitz}
+\end{equation}
+because the Hessian of $f$ is $X^{\top}X/n$. The proximal operator of $\theta\|\cdot\|_1$ is the element-wise soft-thresholding function $S_{\theta}(u_j)=\operatorname{sign}(u_j)\max\{|u_j|-\theta,0\}$, which shrinks every entry by $\theta$ and sets entries with $|u_j|\le\theta$ exactly to zero.
+
+With the fixed step size $\eta=1/L$ and $w_0=0$, ISTA iterates, for $k=0,1,2,\ldots$,
+\begin{equation}
+ w_{k+1}=S_{\lambda/L}\!\left(w_k-\frac{1}{L}\nabla f(w_k)\right),
+ \label{eq:ista_update}
+\end{equation}
+Because $\eta=1/L$, every step minimizes a quadratic upper bound of $f$ plus $g$, so the objective is non-increasing, $F(w_{k+1})\le F(w_k)$. For this convex problem the objective error satisfies
+\begin{equation}
+ F(w_k)-F^{*}\le\frac{L\,\|w_0-w^{*}\|_2^2}{2k},
+ \label{eq:ista_rate}
+\end{equation}
+that is, an $O(1/k)$ rate~\cite{beck2009fista}. The soft-thresholding step is what lets ISTA return coefficients that are exactly zero, unlike a plain (sub)gradient update.
+
+\subsection{Fast Iterative Shrinkage-Thresholding Algorithm (FISTA)}
+FISTA, introduced by Beck and Teboulle~\cite{beck2009fista}, accelerates the proximal gradient method through an extrapolation step based on consecutive iterates. For the objective in Eq.~\eqref{eq:lasso_objective}, the gradient of the smooth term has Lipschitz constant
+\begin{equation}
+ L=\frac{\|X\|_2^2}{n}
+ =\frac{\lambda_{\max}(X^{\top}X)}{n},
+ \label{eq:fista_lipschitz}
+\end{equation}
+where $\lambda_{\max}(X^{\top}X)$ denotes the largest eigenvalue of the Gram matrix, not the regularization threshold. A fixed step size $\eta=1/L$ is used for $L>0$. The proximal operator of the $\ell_1$ penalty is the element-wise soft-thresholding function
+\begin{equation}
+ S_{\theta}(u_j)=\operatorname{sign}(u_j)
+ \max\{|u_j|-\theta,0\}.
 \end{equation}
 
+Starting from $w_0=z_0=0$ and $t_0=1$, at each iteration $k\geq 0$, FISTA computes
+\begin{equation}
+\begin{aligned}
+w_{k+1} &= S_{\eta\lambda}
+\bigl(z_k-\eta\nabla f(z_k)\bigr),\\
+t_{k+1} &= \frac{1+\sqrt{1+4t_k^2}}{2},\\
+z_{k+1} &= w_{k+1}
++\frac{t_k-1}{t_{k+1}}(w_{k+1}-w_k).
+\end{aligned}
+\label{eq:fista_momentum}
+\end{equation}
+Here, $z_k$ is the extrapolated search point and $t_k$ controls the acceleration. Unlike ISTA, which evaluates the gradient at $w_k$, FISTA evaluates it at $z_k$. Soft-thresholding permits exact zero coefficients and thus preserves the sparsity-inducing effect of LASSO.
+
+For a convex composite objective with a Lipschitz-continuous smooth gradient and an attained minimum, the classical FISTA objective error is bounded by $O(1/k^2)$, compared with $O(1/k)$ for standard ISTA~\cite{beck2009fista}. This is a convergence-rate result, not a guarantee of lower runtime or of an objective decrease at every iteration. The implementation therefore records the actual objective at each iterate.
+
+\subsection{Subgradient Descent}
+Because the $\ell_1$ penalty is non-differentiable at zero, subgradient descent replaces the gradient with an element of the subdifferential
+\begin{equation}
+ \partial F(w)=\frac{1}{n}X^{\top}(Xw-y)+\lambda\,\partial\|w\|_1,
+ \label{eq:subgradient_set}
+\end{equation}
+where the $j$-th component of the subgradient of $\|w\|_1$ satisfies
+\begin{equation}
+ (\partial\|w\|_1)_j=
+ \begin{cases}
+   \{\operatorname{sign}(w_j)\}, & w_j\neq 0,\\
+   [-1,1], & w_j=0.
+ \end{cases}
+ \label{eq:l1_subdifferential}
+\end{equation}
+In the implementation, the component at zero is chosen as $s_j=0$, which is a valid subgradient. With $g_k=\frac{1}{n}X^{\top}(Xw_k-y)+\lambda s_k$ and $s_{k,j}=\operatorname{sign}(w_{k,j})$ for nonzero coordinates, the update is
+\begin{gather}
+ w_{k+1}=w_k-\alpha_k g_k, \label{eq:subgradient_update}\\
+ \alpha_k=\frac{\alpha_0}{\sqrt{k+1}}, \qquad \alpha_0=\frac{2}{L}, \nonumber
+\end{gather}
+where $L=\lambda_{\max}(X^{\top}X/n)$ is the Lipschitz constant of $\nabla f$ and $k=0,1,2,\ldots$~\cite{boyd_subgradient}. The $\sqrt{\cdot}$ schedule decreases the step size to zero, whereas a constant step does not converge to an exact minimizer for a nonsmooth objective. Since subgradient iterates are not guaranteed to decrease $F$, the implementation returns the best iterate seen so far (including $w_0$) and records the corresponding running-best objective values in its history.
+
+\subsection{Evaluation Metrics}
+Three standardized metrics are implemented in \texttt{evaluation/metrics.py} to evaluate predictive accuracy and sparsity consistently across solvers:
+\begin{itemize}
+    \item \textbf{Root Mean Squared Error (RMSE):} Computed on the test set in original units after restoring the training target mean ($\hat{y}_i = x_i^{\top} w + \bar{y}_{\text{train}}$):
+    \begin{equation}
+        \text{RMSE}(y, \hat{y}) = \sqrt{\frac{1}{n_{\text{test}}} \sum_{i=1}^{n_{\text{test}}} (y_i - \hat{y}_i)^2}.
+    \end{equation}
+    \item \textbf{Coefficient of Determination ($R^2$):} Measures explained variance relative to the test mean $\bar{y}$:
+    \begin{equation}
+        R^2(y, \hat{y}) = 1 - \frac{\sum_{i=1}^{n_{\text{test}}}(y_i - \hat{y}_i)^2}{\sum_{i=1}^{n_{\text{test}}}(y_i - \bar{y})^2}.
+    \end{equation}
+    For constant targets ($\text{SS}_{\text{tot}} = 0$), the function returns $1.0$ when $\text{SS}_{\text{res}} = 0$ and $0.0$ otherwise.
+    \item \textbf{Sparsity:} Fraction of weights with magnitude at or below $\tau = 10^{-6}$ (\texttt{SPARSITY\_TOL}):
+    \begin{equation}
+        \text{Sparsity}(w) = \frac{1}{p} \sum_{j=1}^{p} \mathbb{I}(|w_j| \le \tau) \in [0, 1].
+    \end{equation}
+\end{itemize}
+
 \section{Data and Implementation}
-Briefly describe the dataset, preprocessing steps, and Python implementation. Include a code snippet if relevant:
-\begin{lstlisting}[language=Python, caption=Key Python Code]
-# Example Python code
-import numpy as np
-data = np.loadtxt('data.csv')
+
+\subsection{Diabetes Dataset and Preprocessing}
+The Diabetes dataset~\cite{efron2004lars,sklearn_diabetes} contains $n = 442$ patient records with $p = 10$ physiological features (\texttt{age}, \texttt{sex}, \texttt{bmi}, \texttt{bp}, and serum measurements \texttt{s1}--\texttt{s6}) and a continuous target measuring disease progression after one year.
+
+In \texttt{datasets/diabetes\_data.py}, the unscaled dataset is loaded from \texttt{data/diabetes.csv} (falling back to \texttt{load\_diabetes(as\_frame=True, scaled=False)}) and processed with a leak-free pipeline:
+\begin{enumerate}
+    \item \textbf{Train/Test Split:} 80\%/20\% split via \texttt{train\_test\_split} (\texttt{random\_state=42}), producing $n_{\text{train}} = 353$ training and $n_{\text{test}} = 89$ test samples.
+    \item \textbf{Feature Standardization:} A \texttt{StandardScaler} is fitted exclusively on $X_{\text{train}}$ and then applied to both $X_{\text{train}}$ and $X_{\text{test}}$, preventing test-set leakage and placing all features on a common scale for $\ell_1$ regularization.
+    \item \textbf{Target Centering:} The training target mean ($\bar{y}_{\text{train}} = 153.7365$) is subtracted from $y_{\text{train}}$ and $y_{\text{test}}$, and stored as \texttt{y\_mean} so predictions are converted back to original units via $\hat{y} = X_{\text{test}}w + \bar{y}_{\text{train}}$.
+\end{enumerate}
+
+Numerical checks verify $\max_j |\bar{x}_{\text{train},j}| = 2.10 \times 10^{-15}$, $\max_j |\sigma_{\text{train},j} - 1| = 1.11 \times 10^{-15}$, and $|\bar{y}_{\text{train}}| = 1.48 \times 10^{-14}$.
+
+\subsection{California Housing Dataset and Preprocessing}
+The California Housing dataset~\cite{sklearn_housing} contains 20,640 observations and eight numerical features: median income, house age, average rooms, average bedrooms, population, average occupancy, latitude, and longitude. The target is median house value in units of \$100,000.
+
+In \texttt{datasets/housing\_data.py}, the CSV data are checked for non-finite values and split into 16,512 training and 4,128 test observations using an 80\%/20\% split with random state 42. Feature standardization uses only training statistics:
+\begin{equation}
+ x'_{ij}=\frac{x_{ij}-\mu_j^{\mathrm{train}}}{\sigma_j^{\mathrm{train}}}.
+\end{equation}
+The same transformation is applied to the test features. Both target sets are centered using the training mean (approximately 2.0719), which is restored when computing predictions. This prevents test-set leakage and avoids penalizing an intercept.
+
+Numerical checks yield maximum absolute training feature mean $3.88\times10^{-13}$, maximum deviation from unit standard deviation $2.13\times10^{-14}$, and absolute centered training target mean $3.44\times10^{-17}$.
+
+\subsection{Experiment Pipeline and Gaussian Noise}
+The shared pipeline in \texttt{evaluation/experiments.py} compares all three solvers under identical dataset and noise conditions. The regularization parameter is selected from clean training data as
+\begin{equation}
+ \lambda=0.05\lambda_{\max},\qquad
+ \lambda_{\max}=\frac{\|X^\top y\|_\infty}{n}.
+\end{equation}
+It remains fixed across noise levels for each dataset. Gaussian perturbations are added only to the training targets:
+\begin{equation}
+ \tilde y=y+\alpha\sigma_y(z-\bar z\mathbf{1}),
+ \quad z_i\sim\mathcal{N}(0,1),
+\end{equation}
+where $\alpha\in\{0,0.1,0.3\}$ and $\sigma_y$ is the clean training target standard deviation. Centering the noise preserves the target mean. Seeds 42 and 43 are used for Diabetes and California Housing, respectively; the same draws are scaled at each noise level. Test targets remain clean.
+
+All solvers start from zero weights with a budget of 5,000 iterations and tolerance $10^{-6}$. A scikit-learn Lasso reference is computed for each dataset and noise condition with tolerance $10^{-12}$ and a maximum of 200,000 iterations. The 18 solver runs record objective histories, coefficients, iteration counts, runtimes, RMSE, $R^2$, and sparsity. Housing pipeline tests check preprocessing, training-only regularization selection, experiment execution, and noise reproducibility and scaling.
+\textbf{Individual contribution:} Kaan Yurtseven
+implemented the California Housing dataset preprocessing,
+the shared experimental pipeline, Gaussian target noise
+generation, and the related unit tests. He also contributed
+the California Housing benchmark analysis and cross-dataset
+discussion. AI assistance was used in developing the
+implementation, tests, and report draft; the results were
+verified through unit tests, reference comparisons,
+and dashboard experiments.
+\subsection{Objective, Metrics, Testing, and Dashboard}
+The shared objective (\texttt{objective.py} in \texttt{evaluation/}) validates array shapes, finiteness, and $\lambda \ge 0$ before evaluating Eq.~\eqref{eq:lasso_objective} (Listing~\ref{lst:objective}). Unit tests (\texttt{test\_dataset\_diabetes.py}) verify preprocessing invariants, objective math, negative-$\lambda$ rejection, exact agreement of \texttt{rmse()} and \texttt{r2()} with \texttt{scikit-learn}, sparsity boundary behavior, and an end-to-end LASSO fit.
+
+\begin{lstlisting}[language=Python, caption=Core LASSO objective in evaluation/objective.py., label=lst:objective]
+def objective(X, y, weights, reg):
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    # Shape and reg >= 0 checks omitted
+    r = X @ w - y
+    fit = 0.5 * float(np.dot(r, r)) / len(y)
+    l1 = float(reg) * float(np.sum(np.abs(w)))
+    return float(fit + l1)
 \end{lstlisting}
 
+For inspection and presentation, \texttt{main.py} and \texttt{evaluation/dashboard.py} provide an interactive Matplotlib dashboard (launched by default via \texttt{python main.py}, with \texttt{--cli}, \texttt{--check-data}, and \texttt{--run-tests} options). It organizes all results into six tabs---Verification, Summary Table, Convergence, Metrics \& Runtime, Coefficients, and Noise Robustness---with dataset/noise selectors and a live \texttt{pytest} runner verified by \texttt{tests/test\_dashboard.py} (76/76 tests passing).
+
+\textbf{Individual contribution:} Abdullah Kas\i m Y\"ucel
+contributed the Diabetes dataset preprocessing, the shared
+LASSO objective function, evaluation metrics, interactive
+dashboard, and related unit tests. He also contributed
+the Diabetes benchmark analysis and program output
+screenshots.
+\subsection{ISTA Implementation and Unit Testing}
+The shared numerical helpers are implemented in \texttt{algorithms/common.py}: \texttt{gradient} evaluates $\frac{1}{n}X^{\top}(Xw-y)$, \texttt{soft\_threshold} applies $S_{\theta}$ element-wise and rejects negative thresholds, and \texttt{lipschitz\_constant} computes Eq.~\eqref{eq:ista_lipschitz} from the spectral norm of $X$. FISTA reuses these functions, so both proximal methods share one numerical formulation. The ISTA solver in \texttt{algorithms/ista.py} applies Eq.~\eqref{eq:ista_update}; Listing~\ref{lst:ista} shows its main loop.
+
+\begin{lstlisting}[language=Python, caption=Core ISTA loop in algorithms/ista.py (simplified)., label=lst:ista]
+for _ in range(max_iter):
+  w_old = w
+  g = gradient(X, y, w_old)
+  w = soft_threshold(
+      w_old - step * g,
+      lam * step)
+  iterations += 1
+  hist.append(
+      objective(X, y, w, lam))
+  d = norm(w - w_old)
+  if d / max(1, norm(w_old)) < tol:
+    break
+\end{lstlisting}
+
+The solver uses the same relative weight-change stopping rule and iteration budget as FISTA, so a zero tolerance disables early stopping. It rejects $\lambda<0$ and a negative iteration budget, copies $w_0$ so the caller's vector is not modified, and records the initial objective followed by one value per iteration. If $L=0$ (a zero feature matrix), the gradient is zero and the step size is set to 1, so a single soft-thresholding step gives the minimizer. The function returns the shared result dictionary (\texttt{weights}, \texttt{objective\_history}, \texttt{iterations}, \texttt{execution\_time}).
+
+Fourteen unit tests in \texttt{tests/test\_ista.py} cover both the helpers and the solver. Soft-thresholding is checked on known values, with a zero threshold (identity) and a negative threshold (error). The gradient is compared with the closed-form expression and central finite differences, and must vanish at the least-squares solution. The Lipschitz constant must equal the largest eigenvalue of $X^{\top}X/n$ and satisfy $\|\nabla f(u)-\nabla f(v)\|_2\le L\|u-v\|_2$. For the solver, the tests check the result dictionary, that $w_0$ is unchanged, that the objective history is non-increasing, agreement with \texttt{scikit-learn} \texttt{Lasso(fit\_intercept=False)} (coefficients within $10^{-5}$), all-zero weights for a large $\lambda$, exact zeros in a sparse problem, and a zero iteration budget.
+
+\textbf{Individual contribution:} Hac\i\ Salih Toker implemented the shared helpers (\texttt{gradient}, \texttt{soft\_threshold}, \texttt{lipschitz\_constant}), the ISTA solver and their unit tests. AI assistance was used in developing the initial implementation, tests and report draft; the implementation was checked through the shared unit tests and reference comparisons.
+
+\subsection{FISTA Implementation and Unit Testing}
+The FISTA solver is implemented in \texttt{algorithms/fista.py}. It reuses \texttt{gradient}, \texttt{soft\_threshold}, and \texttt{lipschitz\_constant} from \texttt{algorithms/common.py}, together with the shared objective function, so its numerical formulation is consistent with ISTA. Listing~\ref{lst:fista} shows the central update for $L>0$.
+
+\begin{lstlisting}[language=Python, caption=Core FISTA update for a nonzero feature matrix., label=lst:fista]
+w_old = w
+w = soft_threshold(
+    z - step * gradient(X, y, z),
+    lam * step)
+t_new = (1 + np.sqrt(1 + 4*t**2)) / 2
+z = w + ((t - 1) / t_new) * (w - w_old)
+t = t_new
+\end{lstlisting}
+
+The solver stops when
+\begin{equation}
+ \frac{\|w_{k+1}-w_k\|_2}
+ {\max(1,\|w_k\|_2)} < \texttt{tol}
+\end{equation}
+or when the iteration budget is exhausted. The shared experiments use $\texttt{tol}=10^{-6}$ and at most 5,000 iterations. A zero tolerance disables early stopping. The weight-change criterion is a practical stopping rule, not an independent certificate of optimality; the final objective is therefore compared with the reference solution. If $L=0$, the feature matrix is zero and the solver returns zero weights after an update for $\lambda>0$, or retains the initial weights for $\lambda=0$.
+
+The function returns the final weights, objective history (including the initial objective), iteration count, and elapsed time in seconds. The initial weight vector is copied to prevent in-place modification. Ten unit-test cases in \texttt{tests/test\_fista.py} cover the result interface, preservation of the input vector, agreement with scikit-learn Lasso, the third-iteration momentum update, sparsity and large regularization, zero iterations, a zero feature matrix, and invalid parameters. The reference test compares the recovered coefficients with absolute tolerance $10^{-6}$ and the objective with absolute tolerance $10^{-8}$ (alongside the test library's relative tolerance defaults).
+
+\textbf{Individual contribution:} B\"u\c{s}ra Din\c{c} contributed the FISTA solver and its unit tests. AI assistance was used in developing the initial implementation, tests, and report draft; the implementation was checked through the shared unit tests and reference comparisons.
+
+\subsection{Subgradient Descent Implementation and Unit Testing}
+The solver is implemented in \texttt{algorithms/subgradient.py}. It uses the precomputed Gram matrix $G=X^{\top}X/n$ and $c=X^{\top}y/n$ so that $\nabla f(w)=Gw-c$ and the objective is evaluated in $O(p^2)$ per iteration; this is algebraically identical to calling the shared gradient and objective functions. It returns the shared result dictionary (\texttt{weights}, \texttt{objective\_history}, \texttt{iterations}, \texttt{execution\_time}) and leaves $w_0$ unchanged. The scikit-learn reference solution and the KKT residual, coefficient-error and support-Jaccard checks are implemented in \texttt{evaluation/reference.py}. The test suite in \texttt{tests/test\_subgradient.py} contains 39 tests covering the subgradient definition, step-size schedules, solver contracts, edge cases, reference optimality and comparison of ISTA, FISTA and subgradient descent against the reference.
+
+\textbf{Individual contribution:} Yusuf Karav implemented the subgradient descent solver, the scikit-learn reference solution and the related tests. AI assistance was used in developing the initial implementation, tests and report draft; the implementation was checked through the shared unit tests and reference comparisons.
+
 \section{Results and Discussion}
-Present findings with graphs or screenshots:
+
+\subsection{Diabetes Dataset Benchmark}
+Using $\lambda = 0.05\,\lambda_{\max} = 2.3571$ (selected on clean training data), $\text{max\_iter} = 5000$, and $\text{tol} = 10^{-6}$, Table~\ref{tab:diabetes_results} compares all three solvers across 0\%, 10\%, and 30\% Gaussian target noise.
+
+\begin{table*}[t]
+\centering
+\caption{Diabetes dataset benchmark results ($\lambda = 2.3571$, $\text{max\_iter} = 5000$, $\text{tol} = 10^{-6}$, $\tau = 10^{-6}$).}
+\label{tab:diabetes_results}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\hline
+\textbf{Noise} & \textbf{Algorithm} & \textbf{Obj. Gap} & \textbf{Test RMSE} & \textbf{Test $R^2$} & \textbf{Iters} & \textbf{Time (ms)} & \textbf{Sparsity} \\
+\hline
+0\%  & ISTA                & $2.97\times 10^{-8}$ & 52.9031 & 0.4718 &  197 &  4.68 & 30.0\% \\
+0\%  & FISTA               & $3.68\times 10^{-7}$ & 52.9030 & 0.4718 &  124 &  2.11 & 30.0\% \\
+0\%  & Subgradient Descent & $6.53\times 10^{-4}$ & 52.9030 & 0.4718 & 5000 & 29.02 &  0.0\% \\
+\hline
+10\% & ISTA                & $3.39\times 10^{-8}$ & 52.9704 & 0.4704 &  186 &  2.83 & 30.0\% \\
+10\% & FISTA               & $2.89\times 10^{-7}$ & 52.9704 & 0.4704 &  123 &  2.11 & 30.0\% \\
+10\% & Subgradient Descent & $2.07\times 10^{-3}$ & 52.9704 & 0.4704 & 5000 & 27.46 &  0.0\% \\
+\hline
+30\% & ISTA                & $3.04\times 10^{-8}$ & 53.1315 & 0.4672 &  164 &  2.47 & 30.0\% \\
+30\% & FISTA               & $6.74\times 10^{-8}$ & 53.1315 & 0.4672 &  121 &  2.06 & 30.0\% \\
+30\% & Subgradient Descent & $1.05\times 10^{-3}$ & 53.1314 & 0.4672 & 5000 & 27.41 &  0.0\% \\
+\hline
+\end{tabular}
+\end{table*}
+
+Key findings on the Diabetes dataset:
+\begin{enumerate}
+    \item \textbf{Convex-Optimum Agreement:} Because Eq.~\eqref{eq:lasso_objective} is convex and all solvers converge near the same global minimizer $w^*$, test RMSE ($\approx 52.90$ at 0\% noise) and $R^2$ ($\approx 0.4718$) are nearly identical across all three methods.
+    \item \textbf{Convergence Speed:} FISTA needs 26\%--37\% fewer iterations than ISTA (121--124 vs.\ 164--197) and achieves the lowest runtime ($\approx 2.1$\,ms). Subgradient Descent uses all 5,000 iterations ($\approx 27$--$29$\,ms) while retaining an objective gap three to four orders of magnitude larger ($\sim 10^{-4}$--$10^{-3}$).
+    \item \textbf{Sparsity:} Soft-thresholding in ISTA and FISTA drives exactly three features (\texttt{age}, \texttt{s2}, \texttt{s4}) to exact $0.0$ (30.0\% sparsity, Support Jaccard $= 1.00$ vs.\ reference), retaining \texttt{bmi} ($\approx 26.10$), \texttt{s5} ($\approx 21.03$), \texttt{bp} ($\approx 14.42$), and \texttt{s3} ($\approx -10.66$) as the strongest predictors. Without thresholding, Subgradient Descent oscillates near zero ($9.5\times 10^{-6}$--$1.5\times 10^{-3}$), yielding 0.0\% sparsity.
+    \item \textbf{Noise Robustness:} Adding up to 30\% target noise increases test RMSE mildly (52.90 to 53.13) and lowers $R^2$ (0.4718 to 0.4672) while preserving stable convergence and 30.0\% proximal sparsity.
+\end{enumerate}
+
+\subsection{California Housing Dataset Benchmark}
+For California Housing, $\lambda\approx0.039926$. Table~\ref{tab:housing_results} reports the results across all three noise levels.
+\begin{table*}[t]
+\centering
+\caption{California Housing benchmark ($\lambda\approx0.039926$, maximum 5,000 iterations, tolerance and sparsity threshold $10^{-6}$).}
+\label{tab:housing_results}
+\footnotesize
+\setlength{\tabcolsep}{5pt}
+\begin{tabular}{llrrrrrr}
+\hline
+\textbf{Noise} & \textbf{Algorithm} & \textbf{Obj. Gap} & \textbf{Test RMSE} & \textbf{Test $R^2$} & \textbf{Iters} & \textbf{Time (ms)} & \textbf{Sparsity} \\
+\hline
+0\% & ISTA & $3.04\times10^{-11}$ & 0.76882 & 0.54893 & 307 & 65.20 & 25.0\% \\
+0\% & FISTA & $1.22\times10^{-10}$ & 0.76881 & 0.54894 & 244 & 110.71 & 25.0\% \\
+0\% & Subgradient Descent & $7.62\times10^{-7}$ & 0.76883 & 0.54892 & 5000 & 82.96 & 12.5\% \\
+\hline
+10\% & ISTA & $2.83\times10^{-11}$ & 0.76916 & 0.54853 & 298 & 62.95 & 37.5\% \\
+10\% & FISTA & $5.50\times10^{-10}$ & 0.76915 & 0.54855 & 205 & 39.98 & 37.5\% \\
+10\% & Subgradient Descent & $1.26\times10^{-7}$ & 0.76916 & 0.54854 & 5000 & 42.39 & 0.0\% \\
+\hline
+30\% & ISTA & $2.91\times10^{-11}$ & 0.76962 & 0.54799 & 297 & 56.29 & 37.5\% \\
+30\% & FISTA & $1.20\times10^{-9}$ & 0.76963 & 0.54798 & 187 & 35.28 & 37.5\% \\
+30\% & Subgradient Descent & $1.62\times10^{-6}$ & 0.76960 & 0.54801 & 5000 & 40.75 & 0.0\% \\
+\hline
+\end{tabular}
+\end{table*}
+
+\begin{enumerate}
+\item \textbf{Prediction and optimality:} At zero noise, all solvers achieve RMSE near 0.7688 and $R^2$ near 0.5489. ISTA and FISTA obtain objective gaps of $3.04\times10^{-11}$ and $1.22\times10^{-10}$, respectively, compared with $7.62\times10^{-7}$ for Subgradient Descent.
+\item \textbf{Convergence:} FISTA requires 20.5\%, 31.2\%, and 37.0\% fewer iterations than ISTA at 0\%, 10\%, and 30\% noise, respectively. Subgradient Descent uses the full iteration budget in every case.
+\item \textbf{Sparsity:} ISTA and FISTA yield 25\% sparsity at zero noise and 37.5\% at higher noise levels (two and three near-zero coefficients out of eight). Subgradient Descent yields 12.5\% and then 0\% sparsity.
+\item \textbf{Noise robustness:} ISTA's RMSE increases by approximately 0.104\% from zero to 30\% noise, with a small decrease in $R^2$. The other solvers show similar predictive trends. These observations apply to the tested noise realizations and settings only.
+\end{enumerate}
+
+\subsection{Cross-Dataset Discussion}
+FISTA requires fewer iterations than ISTA in all six dataset-noise combinations, consistent with its accelerated convergence theory~\cite{beck2009fista}. Both proximal methods achieve smaller objective gaps and higher sparsity than Subgradient Descent, while test prediction metrics remain similar within each condition. Soft-thresholding explains the proximal methods' ability to produce sparse coefficients.
+
+Iteration efficiency does not guarantee lower wall-clock time: in the recorded noise-free Housing run, FISTA takes 110.71 ms compared with 65.20 ms for ISTA. Subgradient Descent also precomputes the Gram matrix, reducing subsequent gradient costs. Runtime comparisons therefore reflect implementation choices and measurement variability as well as algorithmic behavior. The reported Housing timings are from a dashboard run and need not match the timing run used for the Diabetes table. Repeated timing trials and additional noise seeds would strengthen the comparison.
+
+\subsection{ISTA-Specific Findings}
+ISTA reaches the smallest objective gap of the three methods in all six tested conditions ($2.97\times10^{-8}$--$3.39\times10^{-8}$ for Diabetes and $2.83\times10^{-11}$--$3.04\times10^{-11}$ for California Housing), while producing the same sparsity as FISTA. It needs more iterations than FISTA (164--197 for Diabetes and 297--307 for Housing), which matches its $O(1/k)$ rate. Because each ISTA iteration costs about the same as a FISTA iteration, the extra iterations usually mean a longer runtime, but not always: in the noise-free Housing run ISTA finished in 65.20\,ms compared with 110.71\,ms for FISTA. Unlike Subgradient Descent, ISTA does not need to keep track of the best iterate, because its objective never increases.
+
+\subsection{FISTA-Specific Findings}
+The results in Tables~\ref{tab:diabetes_results} and~\ref{tab:housing_results} show that FISTA uses fewer iterations than ISTA in all six tested conditions (approximately 20.5\%--37.1\% fewer). FISTA retains the same reported sparsity as ISTA, with very similar test RMSE and $R^2$. Its final objective gaps are at most $3.68\times 10^{-7}$ for Diabetes and $1.20\times 10^{-9}$ for California Housing. The acceleration improves iteration efficiency in these experiments, but it does not imply that FISTA always gives a more accurate solution or shorter wall-clock time: its objective gaps are slightly larger than ISTA's in the recorded runs, and its noise-free Housing runtime is higher. These comparisons depend on the stopping rule, iteration budget, and measured experimental conditions.
+
+\subsection{Program Output Screenshots}
+
+Figure~\ref{fig:dash_outputs} presents the program outputs
+from the interactive dashboard (\texttt{python main.py}),
+showing automated preprocessing and optimality checks
+with live \texttt{pytest} verification~(a), the full
+metric comparison table~(b), and the full-budget and
+zoomed convergence curves~(c).
+
+\begin{figure*}[!t]
+    \centering
+    \includegraphics[width=0.55\textwidth]{../screenshots/dashboard_verification.png}\\[0.25em]
+    {\footnotesize (a) Verification tab: dataset preprocessing,
+    solver optimality/acceleration, and live \texttt{pytest}
+    (76/76 passed).}\\[0.45em]
+
+    \includegraphics[width=0.55\textwidth]{../screenshots/dashboard_summary.png}\\[0.25em]
+    {\footnotesize (b) Summary Table tab: Diabetes metrics
+    (0\% noise) and compact cross-noise comparison.}\\[0.45em]
+
+    \includegraphics[width=0.55\textwidth]{../screenshots/dashboard_convergence.png}\\[0.25em]
+    {\footnotesize (c) Convergence tab: Diabetes (0\% noise)
+    full 5,000-iteration budget (left) and zoomed early
+    iterations (right).}
+
+    \caption{Interactive Matplotlib dashboard program outputs
+    (\texttt{python main.py}) for the LASSO benchmark.}
+    \label{fig:dash_outputs}
+\end{figure*}
 
 \section{Conclusion}
-Summarize key outcomes and suggest future improvements.
+This project successfully implemented and compared ISTA,
+FISTA, and Subgradient Descent for solving the LASSO
+regression problem on the Diabetes and California Housing
+datasets. A shared preprocessing and experimental pipeline,
+together with a high-accuracy scikit-learn reference solver,
+enabled a consistent comparison under different Gaussian
+noise conditions.
 
-\section*{References}
-List all references, e.g., datasets, websites, or papers.
+The experimental results demonstrate that ISTA and FISTA
+are more effective than Subgradient Descent in terms of
+numerical optimality and coefficient sparsity. FISTA
+consistently requires approximately 20--37\% fewer
+iterations than ISTA across all tested conditions, whereas
+Subgradient Descent reaches the maximum budget of 5,000
+iterations in every experiment. However, fewer iterations
+do not necessarily guarantee shorter execution times.
+ISTA also achieves slightly smaller final objective gaps
+than FISTA in the recorded experiments.
+
+Although the three methods produce similar test RMSE and
+$R^2$ values within each experimental condition, the
+proximal methods recover sparse solutions more effectively
+through soft-thresholding. Increasing the training target
+noise to 30\% results in only modest deterioration in
+predictive performance for both datasets under the tested
+settings.
+
+Overall, the findings support the effectiveness of proximal
+gradient methods for non-smooth regularized optimization.
+FISTA offers improved iteration efficiency, while ISTA
+provides a competitive and reliable alternative. Future
+work could investigate larger and higher-dimensional
+datasets, additional regularization parameters, multiple
+noise realizations, alternative stopping criteria, and
+repeated runtime measurements to strengthen the experimental
+comparison.
+
+{\raggedright
+\begin{thebibliography}{9}
+
+\bibitem{tibshirani1996lasso}
+R.~Tibshirani, ``Regression Shrinkage and Selection via the Lasso,'' \emph{J. R. Stat. Soc. Ser. B}, vol.~58, no.~1, pp.~267--288, 1996. DOI: \href{https://doi.org/10.1111/j.2517-6161.1996.tb02080.x}{10.1111/j.2517-6161.1996.tb02080.x}.
+
+\bibitem{efron2004lars}
+B.~Efron, T.~Hastie, I.~Johnstone, and R.~Tibshirani, ``Least Angle Regression,'' \emph{Ann. Stat.}, vol.~32, no.~2, pp.~407--499, 2004. DOI: \href{https://doi.org/10.1214/009053604000000067}{10.1214/009053604000000067}.
+
+\bibitem{beck2009fista}
+A.~Beck and M.~Teboulle, ``A Fast Iterative Shrinkage-Thresholding Algorithm for Linear Inverse Problems,'' \emph{SIAM J. Imaging Sci.}, vol.~2, no.~1, pp.~183--202, 2009. DOI: \href{https://doi.org/10.1137/080716542}{10.1137/080716542}.
+
+\bibitem{pedregosa2011sklearn}
+F.~Pedregosa et al., ``Scikit-learn: Machine Learning in Python,'' \emph{J. Mach. Learn. Res.}, vol.~12, pp.~2825--2830, 2011. URL: \url{https://jmlr.org/papers/v12/pedregosa11a.html}.
+
+\bibitem{sklearn_diabetes}
+scikit-learn developers, ``\texttt{sklearn.datasets.load\_diabetes},'' 2024. URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.datasets.load_diabetes.html}.
+
+\bibitem{sklearn_lasso}
+scikit-learn developers, ``\texttt{sklearn.linear\_model.Lasso},'' 2024. URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.linear\_model.Lasso.html}.
+
+\bibitem{harris2020numpy}
+C.~R.~Harris et al., ``Array programming with NumPy,'' \emph{Nature}, vol.~585, pp.~357--362, 2020. DOI: \href{https://doi.org/10.1038/s41586-020-2649-2}{10.1038/s41586-020-2649-2}.
+
+\bibitem{hunter2007matplotlib}
+J.~D.~Hunter, ``Matplotlib: A 2D Graphics Environment,'' \emph{Comput. Sci. Eng.}, vol.~9, no.~3, pp.~90--95, 2007. DOI: \href{https://doi.org/10.1109/MCSE.2007.55}{10.1109/MCSE.2007.55}.
+
+\bibitem{sklearn_housing}
+scikit-learn developers, ``California Housing dataset.'' URL: \url{https://scikit-learn.org/stable/modules/generated/sklearn.datasets.fetch_california_housing.html}.
+
+\bibitem{boyd_subgradient}
+S.~Boyd, L.~Xiao, and A.~Mutapcic, ``Subgradient Methods,'' Lecture notes, Stanford University, EE392o. URL: \url{https://web.stanford.edu/class/ee392o/subgrad_method.pdf}.
+
+\end{thebibliography}
+}
 
 \end{document}
